@@ -46,6 +46,7 @@ typedef CGImagePropertyOrientation SDImageOrientation;
 @interface SDImagePhotosLoader ()
 
 @property (nonatomic, strong, nonnull) NSHashTable<SDImagePhotosLoaderOperation *> *operationsTable;
+@property (nonatomic, strong, nonnull) NSLock *operationsLock;
 @property (nonatomic, strong, nonnull) dispatch_queue_t fetchQueue;
 
 @end
@@ -77,6 +78,7 @@ typedef CGImagePropertyOrientation SDImageOrientation;
         requestOptions.version = PHImageRequestOptionsVersionCurrent;
         self.imageRequestOptions = requestOptions;
         self.operationsTable = [NSHashTable weakObjectsHashTable];
+        self.operationsLock = [[NSLock alloc] init];
         self.requestImageAssetOnly = YES;
         self.fetchQueue = dispatch_queue_create("SDImagePhotosLoader", DISPATCH_QUEUE_SERIAL);
 #if SD_UIKIT
@@ -88,10 +90,13 @@ typedef CGImagePropertyOrientation SDImageOrientation;
 
 #if SD_UIKIT
 - (void)didReceiveMemoryWarning:(NSNotification *)notification {
-    for (SDImagePhotosLoaderOperation *operation in self.operationsTable) {
+    [self.operationsLock lock];
+    NSArray<SDImagePhotosLoaderOperation *> *operations = self.operationsTable.allObjects;
+    [self.operationsTable removeAllObjects];
+    [self.operationsLock unlock];
+    for (SDImagePhotosLoaderOperation *operation in operations) {
         [operation cancel];
     }
-    [self.operationsTable removeAllObjects];
 }
 #endif
 
@@ -198,7 +203,9 @@ typedef CGImagePropertyOrientation SDImageOrientation;
             [self fetchImageWithAsset:asset operation:operation url:url options:options context:context progress:progressBlock completed:completedBlock];
         }
     });
+    [self.operationsLock lock];
     [self.operationsTable addObject:operation];
+    [self.operationsLock unlock];
     
     return operation;
 }
